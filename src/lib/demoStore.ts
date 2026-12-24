@@ -37,9 +37,12 @@ export type ContactMessage = {
   createdAt: string;
 };
 
+type OtpApiResponse = { error?: unknown; resendAfterSeconds?: unknown } | null;
+
 const keys = {
-  accounts: 'luxe-us-demo-accounts-v1',
-  session: 'luxe-us-demo-session-v1',
+  accounts: 'luxe-us-demo-accounts-v2',
+  legacyAccounts: 'luxe-us-demo-accounts-v1',
+  session: 'luxe-us-demo-session-v2',
   appointments: 'luxe-us-demo-appointments-v1',
   contacts: 'luxe-us-demo-contact-messages-v1',
   transactions: 'luxe-us-demo-transactions-v1',
@@ -77,10 +80,41 @@ function profileOf(account: StoredAccount): Profile {
   return profile;
 }
 
+function readAccounts(): StoredAccount[] {
+  const current = read<StoredAccount[] | null>(keys.accounts, null);
+  if (current) return current;
+
+  // Existing demo accounts keep their IDs and local records, but must re-verify by email.
+  const legacy = read<StoredAccount[]>(keys.legacyAccounts, []);
+  if (legacy.length === 0) return [];
+  const migrated = legacy.map((account) => ({ ...account, verified: false }));
+  write(keys.accounts, migrated);
+  return migrated;
+}
+
+async function otpRequest(path: string, payload: Record<string, string>): Promise<{ resendAfterSeconds: number }> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error('The local email verification server is unavailable. Start or restart the app with `npm run dev` and try again.');
+  }
+
+  const result = await response.json().catch(() => null) as OtpApiResponse;
+  if (!response.ok) {
+    throw new Error(typeof result?.error === 'string' ? result.error : 'The email verification request failed. Try again.');
+  }
+  return { resendAfterSeconds: typeof result?.resendAfterSeconds === 'number' ? result.resendAfterSeconds : 0 };
+}
+
 export function getCurrentProfile(): Profile | null {
   const id = read<string | null>(keys.session, null);
   if (!id) return null;
-  const account = read<StoredAccount[]>(keys.accounts, []).find((item) => item.id === id && item.verified);
+  const account = readAccounts().find((item) => item.id === id && item.verified);
   if (!account) {
     localStorage.removeItem(keys.session);
     return null;
@@ -90,10 +124,15 @@ export function getCurrentProfile(): Profile | null {
 
 export async function registerAccount(input: { fullName: string; email: string; phone: string; password: string }) {
   const email = input.email.trim().toLowerCase();
-  const accounts = read<StoredAccount[]>(keys.accounts, []);
-  if (accounts.some((account) => account.email === email)) throw new Error('An account with this email already exists. Try signing in instead.');
-  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
-  const salt = bytesToHex(saltBytes);
+  const accounts = readAccounts();
+  const existing = accounts.find((account) => account.email === email);
+  if (existing?.verified) throw new Error('An account with this email already exists. Try signing in instead.');
+  if (existing && await hashPassword(input.password, existing.salt) !== existing.passwordHash) {
+    throw new Error('An unverified account already exists for this email. Use its original password to request another code.');
+  }
+  if (existing) return email;
+
+  const salt = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
   const profile: Profile = {
     id: newId(), fullName: input.fullName.trim(), email, phone: input.phone.trim(), createdAt: new Date().toISOString(),
   };
@@ -102,23 +141,38 @@ export async function registerAccount(input: { fullName: string; email: string; 
   return email;
 }
 
-export async function verifyDemoOtp(emailInput: string, code: string): Promise<Profile> {
-  if (code.trim() !== '123456') throw new Error('That demo code does not match. Use 123456 for this simulated flow.');
+export async function requestRegistrationOtp(emailInput: string) {
   const email = emailInput.trim().toLowerCase();
-  const accounts = read<StoredAccount[]>(keys.accounts, []);
-  const index = accounts.findIndex((account) => account.email === email);
-  if (index < 0) throw new Error('No pending demo account was found. Please create an account again.');
-  accounts[index] = { ...accounts[index], verified: true };
-  write(keys.accounts, accounts);
-  write(keys.session, accounts[index].id);
-  return profileOf(accounts[index]);
+  const account = readAccounts().find((item) => item.email === email && !item.verified);
+  if (!account) throw new Error('No pending account was found for this email. Create an account first.');
+  return otpRequest('/api/auth/send-otp', { email });
+}
+
+export async function resendRegistrationOtp(emailInput: string) {
+  return requestRegistrationOtp(emailInput);
+}
+
+export async function verifyRegistrationOtp(emailInput: string, code: string): Promise<Profile> {
+  const email = emailInput.trim().toLowerCase();
+  const accounts = readAccounts();
+  const index = accounts.findIndex((account) => account.email === email && !account.verified);
+  if (index < 0) throw new Error('No pending account was found for this email. Create an account again.');
+
+  await otpRequest('/api/auth/verify-otp', { email, code });
+  const latestAccounts = readAccounts();
+  const latestIndex = latestAccounts.findIndex((account) => account.email === email);
+  if (latestIndex < 0) throw new Error('The local account could not be found. Please create it again.');
+  latestAccounts[latestIndex] = { ...latestAccounts[latestIndex], verified: true };
+  write(keys.accounts, latestAccounts);
+  write(keys.session, latestAccounts[latestIndex].id);
+  return profileOf(latestAccounts[latestIndex]);
 }
 
 export async function signIn(emailInput: string, password: string): Promise<Profile> {
   const email = emailInput.trim().toLowerCase();
-  const account = read<StoredAccount[]>(keys.accounts, []).find((item) => item.email === email);
-  if (!account) throw new Error('No demo account was found for that email. Create one to explore the local flow.');
-  if (!account.verified) throw new Error('Finish the simulated verification step first. The demo code is 123456.');
+  const account = readAccounts().find((item) => item.email === email);
+  if (!account) throw new Error('No local demo account was found for that email. Create one to continue.');
+  if (!account.verified) throw new Error('Verify your email with the code we sent before signing in. If needed, return to account creation to request a new code.');
   if (await hashPassword(password, account.salt) !== account.passwordHash) throw new Error('The email and password do not match.');
   write(keys.session, account.id);
   return profileOf(account);
@@ -129,7 +183,7 @@ export function signOut() {
 }
 
 export function updateProfile(userId: string, changes: Pick<Profile, 'fullName' | 'phone'>): Profile {
-  const accounts = read<StoredAccount[]>(keys.accounts, []);
+  const accounts = readAccounts();
   const index = accounts.findIndex((account) => account.id === userId);
   if (index < 0) throw new Error('Demo account not found. Please sign in again.');
   accounts[index] = { ...accounts[index], fullName: changes.fullName.trim(), phone: changes.phone.trim() };
@@ -138,7 +192,7 @@ export function updateProfile(userId: string, changes: Pick<Profile, 'fullName' 
 }
 
 export async function changePassword(userId: string, currentPassword: string, nextPassword: string) {
-  const accounts = read<StoredAccount[]>(keys.accounts, []);
+  const accounts = readAccounts();
   const index = accounts.findIndex((account) => account.id === userId);
   if (index < 0 || await hashPassword(currentPassword, accounts[index].salt) !== accounts[index].passwordHash) {
     throw new Error('The current password is not correct.');

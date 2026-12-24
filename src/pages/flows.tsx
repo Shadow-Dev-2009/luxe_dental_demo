@@ -5,7 +5,9 @@ import { useApp } from '../context';
 import type { Appointment, DemoTransaction } from '../lib/demoStore';
 import {
   registerAccount,
-  verifyDemoOtp,
+  requestRegistrationOtp,
+  resendRegistrationOtp,
+  verifyRegistrationOtp,
   signIn,
   signOut,
   updateProfile,
@@ -22,7 +24,7 @@ type NoticeKind = 'success' | 'error' | 'info';
 type PaymentMethod = 'card' | 'upi' | 'bank_transfer';
 type PaymentOutcome = 'success' | 'failed' | 'cancelled';
 
-const DEMO_NOTE = 'Local-only demo. Nothing is sent to a real clinic or payment service.';
+const DEMO_NOTE = 'Email verification codes are sent through Resend. Profile, bookings, and simulated payments remain local demo data; no clinic or payment service is contacted.';
 const TIME_SLOTS = ['9:00 AM', '10:00 AM', '11:00 AM', '1:00 PM', '2:00 PM', '3:00 PM', '4:00 PM'];
 const PAYMENT_METHOD_LABELS: Record<PaymentMethod, DemoTransaction['method']> = { card: 'Card (demo)', upi: 'UPI (demo)', bank_transfer: 'Bank transfer (demo)' };
 const PAYMENT_STATUS_LABELS: Record<PaymentOutcome, DemoTransaction['status']> = { success: 'Successful Demo', failed: 'Failed Demo', cancelled: 'Cancelled Demo' };
@@ -57,7 +59,7 @@ function AuthFrame({ title, children }: { title: string; children: ReactNode }) 
       <section className="auth-card" aria-labelledby="auth-title">
         <div className="auth-main"><p className="eyebrow">{clinic.name}</p><h1 id="auth-title">{title}</h1>{children}</div>
       </section>
-      <aside className="auth-aside"><span className="demo-tag">Local demo</span><h2>Care, on your terms.</h2><p>Explore a fictional premium dental experience. This demo stores account details in this browser only and does not contact a clinic.</p><p className="form-note">{DEMO_NOTE}</p></aside>
+      <aside className="auth-aside"><span className="demo-tag">Local demo</span><h2>Care, on your terms.</h2><p>Explore a fictional premium dental experience. Your registration email is sent to Resend for one-time verification; profile and activity data stay in this browser.</p><p className="form-note">{DEMO_NOTE}</p></aside>
     </Shell>
   );
 }
@@ -133,8 +135,9 @@ export function RegisterPage() {
     setLoading(true);
     try {
       const registeredEmail = await registerAccount({ fullName: cleanName, email: cleanEmail, phone: phone.trim(), password });
-      notify('Demo account created locally. Enter the on-screen demo code to continue.', 'success');
-      navigate(`/verify?email=${encodeURIComponent(registeredEmail)}`);
+      const result = await requestRegistrationOtp(registeredEmail);
+      notify('A verification code was sent to your email address.', 'success');
+      navigate(`/verify?email=${encodeURIComponent(registeredEmail)}`, { state: { resendAfterSeconds: result.resendAfterSeconds } });
     } catch (reason) {
       setError(friendlyError(reason));
     } finally {
@@ -147,7 +150,7 @@ export function RegisterPage() {
     <label className="form-field">Email address<input type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} /></label>
     <label className="form-field">Phone number<input type="tel" autoComplete="tel" required value={phone} onChange={event => setPhone(event.target.value)} /></label>
     <label className="form-field">Password<input type="password" autoComplete="new-password" minLength={8} required value={password} onChange={event => setPassword(event.target.value)} /><small>Use at least 8 characters.</small></label>
-    <label className="form-field consent-field"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /> I understand this is a fictional demo and consent to storing these details in this browser’s local demo storage.</label>
+    <label className="form-field consent-field"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /> I understand this fictional demo sends my email address to Resend for one-time verification; other account details are stored in this browser.</label>
     <Notice message={error} kind="error" /><DemoDisclaimer />
     <button className="button button-primary" type="submit" disabled={loading}>{loading ? 'Creating account…' : 'Create account'}</button>
   </form><p>Already registered? <a href="/sign-in" onClick={event => { event.preventDefault(); navigate('/sign-in'); }}>Sign in</a></p></AuthFrame>;
@@ -157,23 +160,35 @@ export function VerifyPage() {
   const { setProfile, notify } = useApp();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const email = searchParams.get('email')?.trim() ?? '';
+  const routeState = location.state as { resendAfterSeconds?: unknown } | null;
+  const initialCooldown = typeof routeState?.resendAfterSeconds === 'number' && Number.isFinite(routeState.resendAfterSeconds)
+    ? Math.max(0, Math.ceil(routeState.resendAfterSeconds)) : 0;
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(initialCooldown);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setTimeout(() => setResendCooldown(value => Math.max(0, value - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
     if (!email || !/^\d{6}$/.test(code)) {
-      setError('Enter the email from registration and the 6-digit demo code.');
+      setError('Enter the email from registration and the 6-digit code sent to you.');
       return;
     }
     setLoading(true);
     try {
-      const user = await verifyDemoOtp(email, code);
+      const user = await verifyRegistrationOtp(email, code);
       setProfile(user);
-      notify('Demo verification complete. No text message was sent.', 'success');
+      notify('Your email is verified. The rest of your demo profile remains stored locally.', 'success');
       navigate('/account', { replace: true });
     } catch (reason) {
       setError(friendlyError(reason));
@@ -182,10 +197,25 @@ export function VerifyPage() {
     }
   }
 
-  return <AuthFrame title="Verify your demo account"><div className="form-stack"><p>Verification is simulated in this browser. No email or SMS is sent. Use demo code <strong>123456</strong>.</p>{email && <p className="form-note">Account email: <strong>{email}</strong></p>}<form className="form-stack" onSubmit={submit} noValidate>
-    <label className="form-field">6-digit demo code<input className="otp-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} /></label>
-    <Notice message={error} kind="error" /><DemoDisclaimer /><button className="button button-primary" type="submit" disabled={loading}>{loading ? 'Verifying…' : 'Verify locally'}</button>
-  </form></div></AuthFrame>;
+  async function resendCode() {
+    if (!email) return;
+    setError('');
+    setResending(true);
+    try {
+      const result = await resendRegistrationOtp(email);
+      setResendCooldown(result.resendAfterSeconds);
+      notify('A new verification code was sent to your email.', 'success');
+    } catch (reason) {
+      setError(friendlyError(reason));
+    } finally {
+      setResending(false);
+    }
+  }
+
+  return <AuthFrame title="Verify your email"><div className="form-stack"><p>Enter the 6-digit code sent to your email address. It expires in 10 minutes.</p>{email ? <p className="form-note">Account email: <strong>{email}</strong></p> : <p className="form-note">No account email was provided. <a href="/create-account" onClick={event => { event.preventDefault(); navigate('/create-account'); }}>Create an account</a> to receive a code.</p>}<form className="form-stack" onSubmit={submit} noValidate>
+    <label className="form-field">6-digit email code<input className="otp-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} /></label>
+    <Notice message={error} kind="error" /><DemoDisclaimer /><button className="button button-primary" type="submit" disabled={loading || !email}>{loading ? 'Verifying…' : 'Verify email'}</button>
+  </form><button className="button button-ghost" type="button" onClick={resendCode} disabled={!email || resending || resendCooldown > 0}>{resending ? 'Sending…' : resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}</button></div></AuthFrame>;
 }
 
 export function BookingPage() {
