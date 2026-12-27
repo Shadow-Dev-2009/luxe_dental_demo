@@ -3,8 +3,9 @@ import { useLocation } from "wouter";
 import { toast } from "sonner";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { supabase, type Appointment, type Service } from "@/lib/supabase";
-import { formatDateLong, formatDateShort, formatPrice, formatTime, STATUS_LABEL } from "@/lib/utils";
-import { StatusBadge } from "@/components/shared";
+import { formatDateLong, formatDateShort, formatTime, STATUS_LABEL } from "@/lib/utils";
+import { StatusBadge, DisplayPrice } from "@/components/shared";
+import { formatPhoneDisplay } from "@/lib/international";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -181,7 +182,7 @@ export default function AdminBookingsPage() {
                       <TableCell className="max-w-44 truncate">{a.services?.name ?? "—"}</TableCell>
                       <TableCell className="whitespace-nowrap">{formatDateShort(a.appointment_date)}</TableCell>
                       <TableCell className="whitespace-nowrap">{formatTime(a.start_time)}</TableCell>
-                      <TableCell className="whitespace-nowrap">{formatPrice(a.price_snapshot, a.currency)}</TableCell>
+                      <TableCell className="whitespace-nowrap"><DisplayPrice amount={a.price_snapshot} fromCurrency={a.currency} /></TableCell>
                       <TableCell><StatusBadge status={a.status} /></TableCell>
                       <TableCell className="whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex justify-end gap-1.5">
@@ -220,8 +221,8 @@ export default function AdminBookingsPage() {
               <dl className="grid grid-cols-2 gap-3 text-sm">
                 <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Booking ID</dt><dd className="mt-1 break-all font-mono text-xs">{selected.id}</dd></div>
                 <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Status</dt><dd className="mt-1"><StatusBadge status={selected.status} /></dd></div>
-                <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Patient</dt><dd className="mt-1 font-medium">{selected.profiles?.full_name ?? "—"}<span className="block text-xs font-normal text-zinc-500">{selected.profiles?.email ?? ""}{selected.profiles?.phone ? ` · ${selected.profiles.phone}` : ""}</span></dd></div>
-                <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Service</dt><dd className="mt-1 font-medium">{selected.services?.name ?? "—"}<span className="block text-xs font-normal text-zinc-500">{formatPrice(selected.price_snapshot, selected.currency)} snapshot</span></dd></div>
+                <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Patient</dt><dd className="mt-1 font-medium">{selected.profiles?.full_name ?? "—"}<span className="block text-xs font-normal text-zinc-500">{selected.profiles?.email ?? ""}{selected.profiles?.phone ? ` · ${formatPhoneDisplay(selected.profiles.phone)}` : ""}</span></dd></div>
+                <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Service</dt><dd className="mt-1 font-medium">{selected.services?.name ?? "—"}<span className="block text-xs font-normal text-zinc-500"><DisplayPrice amount={selected.price_snapshot} fromCurrency={selected.currency} /> snapshot</span></dd></div>
                 <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">When</dt><dd className="mt-1 font-medium">{formatDateLong(selected.appointment_date)}</dd></div>
                 <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Time / provider</dt><dd className="mt-1 font-medium">{formatTime(selected.start_time)} – {formatTime(selected.end_time)}<span className="block text-xs font-normal text-zinc-500">{selected.providers?.full_name ?? "First available"}</span></dd></div>
               </dl>

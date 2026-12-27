@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3 } from "lucide-react";
 import { supabase, type Appointment, type AvailabilityRule, type BlockedTime, type ClinicSettings, type Provider, type Service } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
-import { formatDateLong, formatPrice, formatTime, todayISO, addDaysISO, dayOfWeek, computeSlots, newIdempotencyKey, type Slot } from "@/lib/utils";
+import { formatDateLong, formatTime, todayISO, addDaysISO, dayOfWeek, computeSlots, newIdempotencyKey, type Slot } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +12,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { LoginRequiredModal, BookingConfirmationModal } from "@/components/account-modals";
+import { DisplayPrice } from "@/components/shared";
+import PhoneInput from "@/components/PhoneInput";
+import { formatPhoneDisplay, splitStoredPhone, isValidPhone } from "@/lib/international";
 
 const STEPS = ["Service", "Date & Time", "Your Details", "Review"];
 
@@ -124,7 +127,7 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
   const validateDetails = (): boolean => {
     if (draft.name.trim().length < 2) { setError("Please enter your full name."); return false; }
     if (!/^\S+@\S+\.\S+$/.test(draft.email)) { setError("Please enter a valid email address."); return false; }
-    if (draft.phone.trim() && draft.phone.replace(/[^+\d]/g, "").length < 7) { setError("Please enter a valid phone number, or leave it blank."); return false; }
+    if (draft.phone.trim()) { const sp = splitStoredPhone(draft.phone); if (!isValidPhone(sp.country.dial, sp.national)) { setError("Please enter a valid phone number for the selected country, or leave it blank."); return false; } }
     setError(null);
     return true;
   };
@@ -199,7 +202,7 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
                       <span className="block font-semibold text-zinc-900">{s.name}</span>
                       <span className="mt-0.5 flex items-center gap-1 text-xs text-zinc-500"><Clock3 className="h-3.5 w-3.5" /> {s.duration_minutes} minutes{s.category ? ` · ${s.category}` : ""}</span>
                     </span>
-                    <span className="text-right"><span className="block font-bold text-zinc-900">{formatPrice(s.price, s.currency)}</span>{draft.serviceId === s.id && <span className="text-xs font-semibold text-teal-700">Selected</span>}</span>
+                    <span className="text-right"><span className="block font-bold text-zinc-900"><DisplayPrice amount={s.price} fromCurrency={s.currency} /></span>{draft.serviceId === s.id && <span className="text-xs font-semibold text-teal-700">Selected</span>}</span>
                   </button>
                 ))}
               </div>
@@ -213,7 +216,7 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
         {step === 1 && (
           <div className="space-y-5">
             <h2 className="font-serif text-2xl font-semibold text-zinc-900">2 · Pick a date &amp; time</h2>
-            <p className="text-sm text-zinc-500">{service?.name} · {duration} minutes · {formatPrice(service?.price, service?.currency)}</p>
+            <p className="text-sm text-zinc-500">{service?.name} · {duration} minutes · <DisplayPrice amount={service?.price} fromCurrency={service?.currency} /></p>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="bk-date">Appointment date</Label>
@@ -259,7 +262,7 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
             <h2 className="font-serif text-2xl font-semibold text-zinc-900">3 · Your details</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5"><Label htmlFor="bk-name">Full name *</Label><Input id="bk-name" autoComplete="name" value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} placeholder="Your full name" /></div>
-              <div className="space-y-1.5"><Label htmlFor="bk-phone">Phone number</Label><Input id="bk-phone" type="tel" autoComplete="tel" value={draft.phone} onChange={(e) => setDraft((d) => ({ ...d, phone: e.target.value }))} placeholder="+91 …" /></div>
+              <div className="space-y-1.5"><Label htmlFor="bk-phone">Phone number</Label><PhoneInput id="bk-phone" value={draft.phone} onChange={(v) => setDraft((d) => ({ ...d, phone: v }))} /></div>
             </div>
             <div className="space-y-1.5"><Label htmlFor="bk-email">Email address *</Label><Input id="bk-email" type="email" autoComplete="email" value={draft.email} onChange={(e) => setDraft((d) => ({ ...d, email: e.target.value }))} placeholder="you@example.com" /></div>
             <div className="space-y-1.5">
@@ -279,16 +282,16 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
             <h2 className="font-serif text-2xl font-semibold text-zinc-900">4 · Review &amp; confirm</h2>
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
               <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Service</dt><dd className="mt-1 font-semibold text-zinc-900">{service?.name}</dd></div>
-              <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Price</dt><dd className="mt-1 font-semibold text-zinc-900">{formatPrice(service?.price, service?.currency)} <span className="font-normal text-zinc-400">· {duration} min</span></dd></div>
+              <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Price</dt><dd className="mt-1 font-semibold text-zinc-900"><DisplayPrice amount={service?.price} fromCurrency={service?.currency} /> <span className="font-normal text-zinc-400">· {duration} min</span></dd></div>
               <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Date</dt><dd className="mt-1 font-semibold text-zinc-900">{formatDateLong(draft.date)}</dd></div>
               <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Time</dt><dd className="mt-1 font-semibold text-zinc-900">{draft.slot ? `${formatTime(draft.slot.start)} – ${formatTime(draft.slot.end)}` : "—"}</dd></div>
               <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Provider</dt><dd className="mt-1 font-semibold text-zinc-900">{providerName}</dd></div>
-              <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Patient</dt><dd className="mt-1 font-semibold text-zinc-900">{draft.name}<span className="block text-xs font-normal text-zinc-500">{draft.email}{draft.phone ? ` · ${draft.phone}` : ""}</span></dd></div>
+              <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Patient</dt><dd className="mt-1 font-semibold text-zinc-900">{draft.name}<span className="block text-xs font-normal text-zinc-500">{draft.email}{draft.phone ? ` · ${formatPhoneDisplay(draft.phone)}` : ""}</span></dd></div>
             </dl>
             {draft.notes && <p className="text-sm text-zinc-600"><span className="font-medium text-zinc-900">Notes:</span> {draft.notes}</p>}
             <p className="flex items-start gap-2 rounded-xl bg-zinc-50 px-4 py-3 text-xs leading-relaxed text-zinc-500">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
-              Availability and price are verified on the server at confirmation. If this slot was just taken, we’ll tell you right away — nothing is charged or confirmed without your review.
+              Availability and price are verified on the server at confirmation. If this slot was just taken, we’ll tell you right away — nothing is charged or confirmed without your review. Converted prices are approximate; the clinic&rsquo;s listed price is final.
             </p>
             <div className="flex items-center justify-between pt-2">
               <Button variant="outline" onClick={() => setStep(2)} disabled={busy}><ArrowLeft className="mr-2 h-4 w-4" /> Back</Button>

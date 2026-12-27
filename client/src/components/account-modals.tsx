@@ -4,14 +4,16 @@ import { toast } from "sonner";
 import { CalendarDays, Clock, IndianRupee, UserRound } from "lucide-react";
 import { supabase, type Appointment, type Service } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
-import { formatDateLong, formatDateShort, formatPrice, formatTime, todayISO, dayOfWeek, computeSlots, STATUS_LABEL } from "@/lib/utils";
+import { formatDateLong, formatDateShort, formatTime, todayISO, dayOfWeek, computeSlots, STATUS_LABEL } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { StatusBadge, EmptyState, ConfirmDialog } from "./shared";
+import { StatusBadge, EmptyState, ConfirmDialog, DisplayPrice } from "./shared";
+import PhoneInput from "./PhoneInput";
+import { formatPhoneDisplay } from "@/lib/international";
 
 const APPT_SELECT = "*, services(name, duration_minutes), providers(full_name)";
 
@@ -104,7 +106,7 @@ export function MyAccountModal({ open, onClose }: { open: boolean; onClose: () =
                 <div className="min-w-0">
                   <p className="truncate font-semibold text-zinc-900">{profile?.full_name || "—"}</p>
                   <p className="truncate text-sm text-zinc-500">{user?.email}</p>
-                  <p className="text-sm text-zinc-500">{profile?.phone || "No phone added"}</p>
+                  <p className="text-sm text-zinc-500">{profile?.phone ? formatPhoneDisplay(profile.phone) : "No phone added"}</p>
                   <p className="mt-1 text-xs uppercase tracking-wide text-teal-700">{profile?.role === "admin" ? "Administrator" : "Patient account"}</p>
                 </div>
               </div>
@@ -137,7 +139,7 @@ export function MyAccountModal({ open, onClose }: { open: boolean; onClose: () =
             <div className="space-y-4">
               <div className="space-y-1.5"><Label htmlFor="edit-name">Full name</Label><Input id="edit-name" value={editName} onChange={(e) => setEditName(e.target.value)} /></div>
               <div className="space-y-1.5"><Label htmlFor="edit-email">Email</Label><Input id="edit-email" value={user?.email ?? ""} disabled /></div>
-              <div className="space-y-1.5"><Label htmlFor="edit-phone">Phone number</Label><Input id="edit-phone" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} placeholder="+91 …" /></div>
+              <div className="space-y-1.5"><Label htmlFor="edit-phone">Phone number</Label><PhoneInput id="edit-phone" value={editPhone} onChange={setEditPhone} /></div>
               <DialogFooter>
                 <Button variant="outline" onClick={() => setView("account")} disabled={busy}>Cancel</Button>
                 <Button onClick={() => void saveProfile()} disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button>
@@ -177,7 +179,7 @@ export function MyAccountModal({ open, onClose }: { open: boolean; onClose: () =
                 <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Booking ID</dt><dd className="mt-1 break-all font-mono text-xs">{selected.id}</dd></div>
                 <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Status</dt><dd className="mt-1"><StatusBadge status={selected.status} /></dd></div>
                 <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Service</dt><dd className="mt-1 font-medium">{selected.services?.name ?? "—"}</dd></div>
-                <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Price</dt><dd className="mt-1 font-medium">{formatPrice(selected.price_snapshot, selected.currency)}</dd></div>
+                <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Price</dt><dd className="mt-1 font-medium"><DisplayPrice amount={selected.price_snapshot} fromCurrency={selected.currency} /></dd></div>
                 <div className="rounded-xl bg-zinc-50 p-3"><dt className="flex items-center gap-1 text-xs uppercase tracking-wide text-zinc-500"><CalendarDays className="h-3.5 w-3.5" /> Date</dt><dd className="mt-1 font-medium">{formatDateLong(selected.appointment_date)}</dd></div>
                 <div className="rounded-xl bg-zinc-50 p-3"><dt className="flex items-center gap-1 text-xs uppercase tracking-wide text-zinc-500"><Clock className="h-3.5 w-3.5" /> Time</dt><dd className="mt-1 font-medium">{formatTime(selected.start_time)} – {formatTime(selected.end_time)}</dd></div>
               </dl>
@@ -372,7 +374,7 @@ export function BookingConfirmationModal({ appt, open, onClose, onViewBookings }
             <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Booking ID</dt><dd className="mt-1 break-all font-mono text-xs">{appt.id}</dd></div>
             <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Status</dt><dd className="mt-1"><StatusBadge status={appt.status} /></dd></div>
             <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Service</dt><dd className="mt-1 font-medium">{appt.services?.name ?? "—"}</dd></div>
-            <div className="rounded-xl bg-zinc-50 p-3"><dt className="flex items-center gap-1 text-xs uppercase tracking-wide text-zinc-500"><IndianRupee className="h-3.5 w-3.5" /> Price</dt><dd className="mt-1 font-medium">{formatPrice(appt.price_snapshot, appt.currency)}</dd></div>
+            <div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">Price</dt><dd className="mt-1 font-medium"><DisplayPrice amount={appt.price_snapshot} fromCurrency={appt.currency} /></dd></div>
             <div className="col-span-2 rounded-xl bg-zinc-50 p-3"><dt className="text-xs uppercase tracking-wide text-zinc-500">When</dt><dd className="mt-1 font-medium">{formatDateLong(appt.appointment_date)} · {formatTime(appt.start_time)} – {formatTime(appt.end_time)}</dd></div>
           </dl>
         )}

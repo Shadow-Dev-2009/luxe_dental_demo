@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Clock3, Search } from "lucide-react";
 import { supabase, type Service } from "@/lib/supabase";
-import { formatPrice } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { LoadingGrid, EmptyState } from "@/components/shared";
+import { LoadingGrid, EmptyState, DisplayPrice } from "@/components/shared";
 
 export default function ServicesPage({ onBook }: { onBook: (serviceId?: string) => void }) {
   const [services, setServices] = useState<Service[]>([]);
@@ -39,6 +38,7 @@ export default function ServicesPage({ onBook }: { onBook: (serviceId?: string) 
       <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-600">
         Transparent starting prices before you book. Where a final price depends on your treatment, the clinic confirms it with you before any work begins.
       </p>
+      <p className="mt-2 text-xs text-zinc-400">Prices are shown in your selected currency using approximate exchange rates. The clinic&rsquo;s listed price remains the final price.</p>
 
       <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative flex-1">
@@ -69,7 +69,7 @@ export default function ServicesPage({ onBook }: { onBook: (serviceId?: string) 
                   <p className="mt-2 flex-1 text-sm leading-relaxed text-zinc-600">{svc.description ?? svc.short_description}</p>
                   <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-4">
                     <span className="text-sm">
-                      <span className="font-bold text-zinc-900">{formatPrice(svc.price, svc.currency)}</span>
+                      <span className="font-bold text-zinc-900"><DisplayPrice amount={svc.price} fromCurrency={svc.currency} /></span>
                       <span className="ml-2 inline-flex items-center gap-1 text-zinc-500"><Clock3 className="h-3.5 w-3.5" /> {svc.duration_minutes} min</span>
                     </span>
                     <Button size="sm" disabled={!svc.is_active} onClick={() => onBook(svc.id)}>{svc.is_active ? "Book Now" : "Unavailable"}</Button>

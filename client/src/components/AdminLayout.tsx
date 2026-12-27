@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { CalendarDays, LayoutDashboard, LogOut, Menu, Settings, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
-import { useClinicSettings } from "./shared";
+import { useClinicSettings, CurrencySelector } from "./shared";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -75,6 +75,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         ))}
       </nav>
       <div className="border-t border-zinc-200 p-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-zinc-500">Display currency</span>
+          <CurrencySelector />
+        </div>
         <div className="mb-3 flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-teal-800 text-sm font-bold text-white">{(profile.full_name || user.email || "A").charAt(0).toUpperCase()}</span>
           <span className="min-w-0">

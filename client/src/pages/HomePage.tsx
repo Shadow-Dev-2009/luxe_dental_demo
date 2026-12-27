@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { ArrowRight, CalendarCheck2, Clock3, HeartPulse, MapPin, Phone, ShieldCheck, Sparkles, Star } from "lucide-react";
 import { supabase, type Service, type Testimonial, type Provider } from "@/lib/supabase";
-import { formatPrice } from "@/lib/utils";
+import { formatPhoneDisplay } from "@/lib/international";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { useClinicSettings, LoadingGrid, EmptyState } from "@/components/shared";
+import { useClinicSettings, LoadingGrid, EmptyState, DisplayPrice } from "@/components/shared";
 
 const SERVICE_ICONS = [Sparkles, ShieldCheck, HeartPulse, CalendarCheck2];
 
@@ -114,7 +114,7 @@ export default function HomePage({ onBook }: { onBook: (serviceId?: string) => v
                     <h3 className="font-serif text-xl font-semibold text-zinc-900">{svc.name}</h3>
                     <p className="mt-2 flex-1 text-sm leading-relaxed text-zinc-600">{svc.short_description ?? svc.description}</p>
                     <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-4">
-                      <span className="text-sm"><span className="font-bold text-zinc-900">{formatPrice(svc.price, svc.currency)}</span> <span className="text-zinc-400">· {svc.duration_minutes} min</span></span>
+                      <span className="text-sm"><span className="font-bold text-zinc-900"><DisplayPrice amount={svc.price} fromCurrency={svc.currency} /></span> <span className="text-zinc-400">· {svc.duration_minutes} min</span></span>
                       <Button size="sm" onClick={() => onBook(svc.id)}>Book Now</Button>
                     </div>
                   </article>
@@ -201,7 +201,7 @@ export default function HomePage({ onBook }: { onBook: (serviceId?: string) => v
           <div>
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-50 text-teal-800"><Phone className="h-5 w-5" /></span>
             <h3 className="mt-3 font-semibold text-zinc-900">Contact</h3>
-            <p className="mt-1 text-sm text-zinc-600">{settings?.phone ?? ""}<br />{settings?.email ?? ""}</p>
+            <p className="mt-1 text-sm text-zinc-600">{formatPhoneDisplay(settings?.phone)}<br />{settings?.email ?? ""}</p>
           </div>
           <div>
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-50 text-teal-800"><Clock3 className="h-5 w-5" /></span>

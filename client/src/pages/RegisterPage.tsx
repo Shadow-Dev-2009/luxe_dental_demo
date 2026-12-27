@@ -6,6 +6,8 @@ import { supabase } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import PhoneInput from "@/components/PhoneInput";
+import { splitStoredPhone, isValidPhone } from "@/lib/international";
 
 export default function RegisterPage({ onSignedIn }: { onSignedIn: () => void }) {
   const [, navigate] = useLocation();
@@ -24,6 +26,7 @@ export default function RegisterPage({ onSignedIn }: { onSignedIn: () => void })
     setError(null);
     if (name.trim().length < 2) { setError("Please enter your full name."); return; }
     if (!/^\S+@\S+\.\S+$/.test(email)) { setError("Please enter a valid email address."); return; }
+    if (phone.trim()) { const sp = splitStoredPhone(phone); if (!isValidPhone(sp.country.dial, sp.national)) { setError("Please enter a valid phone number for the selected country, or leave it blank."); return; } }
     if (password.length < 6) { setError("Password must be at least 6 characters."); return; }
     if (password !== confirm) { setError("Passwords do not match."); return; }
     setBusy(true);
@@ -80,7 +83,7 @@ export default function RegisterPage({ onSignedIn }: { onSignedIn: () => void })
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="rg-phone">Phone number <span className="font-normal text-zinc-400">(optional)</span></Label>
-            <Input id="rg-phone" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 …" />
+            <PhoneInput id="rg-phone" value={phone} onChange={setPhone} />
             <p className="text-xs text-zinc-400">For appointment reminders. Not verified unless confirmed.</p>
           </div>
           <div className="space-y-1.5">

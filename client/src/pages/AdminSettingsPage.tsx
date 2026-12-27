@@ -11,6 +11,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import PhoneInput from "@/components/PhoneInput";
+import { splitStoredPhone, isValidPhone } from "@/lib/international";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -54,6 +56,7 @@ export default function AdminSettingsPage() {
     if (Number(settings.appointment_duration_minutes) < 5) { toast.error("Default appointment duration must be at least 5 minutes."); return; }
     if (Number(settings.advance_booking_days) < 0) { toast.error("Advance booking days can’t be negative."); return; }
     if (Number(settings.min_notice_hours) < 0) { toast.error("Minimum notice can’t be negative."); return; }
+    if (settings.phone?.trim()) { const sp = splitStoredPhone(settings.phone); if (!isValidPhone(sp.country.dial, sp.national)) { toast.error("Please enter a valid clinic phone number for the selected country, or leave it blank."); return; } }
     setSavingInfo(true);
     const { error: err } = await supabase.from("clinic_settings").update({
       clinic_name: settings.clinic_name.trim(),
@@ -145,7 +148,7 @@ export default function AdminSettingsPage() {
             <div className="space-y-1.5"><Label htmlFor="bs-tag">Tagline</Label><Input id="bs-tag" value={settings.tagline ?? ""} onChange={(e) => set({ tagline: e.target.value })} /></div>
             <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="bs-desc">Description</Label><Textarea id="bs-desc" rows={3} value={settings.description ?? ""} onChange={(e) => set({ description: e.target.value })} /></div>
             <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="bs-addr">Address</Label><Input id="bs-addr" value={settings.address ?? ""} onChange={(e) => set({ address: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label htmlFor="bs-phone">Phone</Label><Input id="bs-phone" value={settings.phone ?? ""} onChange={(e) => set({ phone: e.target.value })} /></div>
+            <div className="space-y-1.5"><Label htmlFor="bs-phone">Phone</Label><PhoneInput id="bs-phone" value={settings.phone ?? ""} onChange={(v) => set({ phone: v })} /></div>
             <div className="space-y-1.5"><Label htmlFor="bs-email">Email</Label><Input id="bs-email" type="email" value={settings.email ?? ""} onChange={(e) => set({ email: e.target.value })} /></div>
             <div className="space-y-1.5"><Label htmlFor="bs-web">Website</Label><Input id="bs-web" value={settings.website ?? ""} onChange={(e) => set({ website: e.target.value })} /></div>
             <div className="space-y-1.5"><Label htmlFor="bs-logo">Logo URL</Label><Input id="bs-logo" value={settings.logo_url ?? ""} onChange={(e) => set({ logo_url: e.target.value })} placeholder="https://…" /></div>

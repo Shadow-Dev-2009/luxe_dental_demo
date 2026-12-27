@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { supabase, type Service } from "@/lib/supabase";
-import { formatPrice, slugify } from "@/lib/utils";
+import { slugify } from "@/lib/utils";
+import { DisplayPrice } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -144,7 +145,7 @@ export default function AdminServicesPage() {
               </div>
               <p className="mt-1 text-xs text-zinc-400">/{s.slug}{s.category ? ` · ${s.category}` : ""}</p>
               <p className="mt-2 line-clamp-2 flex-1 text-sm text-zinc-600">{s.short_description ?? s.description}</p>
-              <p className="mt-3 text-sm"><span className="font-bold text-zinc-900">{formatPrice(s.price, s.currency)}</span> <span className="text-zinc-400">· {s.duration_minutes} min</span></p>
+              <p className="mt-3 text-sm"><span className="font-bold text-zinc-900"><DisplayPrice amount={s.price} fromCurrency={s.currency} /></span> <span className="text-zinc-400">· {s.duration_minutes} min</span></p>
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-4">
                 <Button size="sm" variant="outline" onClick={() => openEdit(s)}><Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit</Button>
                 <label className="flex items-center gap-2 text-xs font-medium text-zinc-600">

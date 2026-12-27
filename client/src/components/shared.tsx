@@ -4,7 +4,9 @@ import { Menu, X, User, LogOut, CalendarDays, ChevronDown, AlertCircle, Sparkles
 import { toast } from "sonner";
 import { supabase, type ClinicSettings, type Appointment } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
-import { formatPrice, formatDateShort, formatTime, STATUS_LABEL, statusClasses, cn } from "@/lib/utils";
+import { formatDateShort, formatTime, STATUS_LABEL, statusClasses, cn } from "@/lib/utils";
+import { CURRENCIES, formatConvertedPrice, formatPhoneDisplay, useCurrency, type CurrencyCode } from "@/lib/international";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -40,6 +42,28 @@ export function Logo({ settings, light = false }: { settings: ClinicSettings | n
   );
 }
 
+
+export function CurrencySelector({ className }: { className?: string }) {
+  const { currency, setCurrency } = useCurrency();
+  return (
+    <Select value={currency} onValueChange={(v) => setCurrency(v as CurrencyCode)}>
+      <SelectTrigger className={cn("h-9 w-[104px] border-zinc-200 bg-white text-xs font-semibold shadow-sm", className)} aria-label="Display currency">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {CURRENCIES.map((c) => (
+          <SelectItem key={c.code} value={c.code}>{c.symbol} {c.code}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+export function DisplayPrice({ amount, fromCurrency, className }: { amount: number | null | undefined; fromCurrency?: string; className?: string }) {
+  const { currency, rates } = useCurrency();
+  return <span className={className}>{formatConvertedPrice(amount, fromCurrency ?? "INR", currency, rates)}</span>;
+}
+
 const NAV = [
   { href: "/", label: "Home" },
   { href: "/services", label: "Services" },
@@ -68,6 +92,7 @@ export function CustomerNavbar({ onAccount, onLoginRequired }: { onAccount: () =
           ))}
         </nav>
         <div className="flex items-center gap-2">
+          <CurrencySelector className="hidden sm:flex" />
           {user ? (
             <div className="relative">
               <button onClick={() => setMenuOpen((v) => !v)} className="flex items-center gap-2 rounded-full border border-zinc-200 bg-white py-1.5 pl-1.5 pr-3 text-sm font-medium text-zinc-800 shadow-sm hover:bg-zinc-50" aria-haspopup="menu" aria-expanded={menuOpen}>
@@ -142,7 +167,7 @@ export function CustomerFooter() {
           <h3 className="text-sm font-semibold uppercase tracking-wider text-white">Contact</h3>
           <ul className="mt-3 space-y-2 text-sm text-teal-200/90">
             <li>{settings?.address ?? "Demo address"}</li>
-            <li>{settings?.phone ?? ""}</li>
+            <li>{formatPhoneDisplay(settings?.phone)}</li>
             <li>{settings?.email ?? ""}</li>
             <li>Mon–Sat · 10:00 AM – 7:00 PM</li>
           </ul>
@@ -164,7 +189,7 @@ export function BookingRow({ appt, onClick }: { appt: Appointment; onClick?: () 
     <button onClick={onClick} className="flex w-full items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-left shadow-sm transition hover:border-teal-300 hover:shadow">
       <span>
         <span className="block text-sm font-semibold text-zinc-900">{appt.services?.name ?? "Dental service"}</span>
-        <span className="mt-0.5 block text-xs text-zinc-500">{formatDateShort(appt.appointment_date)} · {formatTime(appt.start_time)} – {formatTime(appt.end_time)} · {formatPrice(appt.price_snapshot, appt.currency)}</span>
+        <span className="mt-0.5 block text-xs text-zinc-500">{formatDateShort(appt.appointment_date)} · {formatTime(appt.start_time)} – {formatTime(appt.end_time)} · <DisplayPrice amount={appt.price_snapshot} fromCurrency={appt.currency} /></span>
       </span>
       <StatusBadge status={appt.status} />
     </button>
