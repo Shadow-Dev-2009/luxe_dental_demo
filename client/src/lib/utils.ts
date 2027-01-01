@@ -54,7 +54,7 @@ export function dayOfWeek(iso: string): number {
   return new Date(`${iso}T00:00:00`).getDay();
 }
 
-export type Slot = { start: string; end: string; label: string };
+export type Slot = { start: string; end: string; label: string; providerId?: string; providerName?: string; startAt?: string; endAt?: string; durationMinutes?: number };
 
 export function computeSlots(opts: {
   date: string;
@@ -93,11 +93,13 @@ export function computeSlots(opts: {
 }
 
 export const STATUS_LABEL: Record<string, string> = {
-  pending: "Pending", confirmed: "Confirmed", rejected: "Rejected", cancelled: "Cancelled", completed: "Completed",
+  held: "Held", expired: "Expired", pending: "Pending", confirmed: "Confirmed", rejected: "Rejected", cancelled: "Cancelled", completed: "Completed",
 };
 
 export function statusClasses(status: string): string {
   switch (status) {
+    case "held": return "bg-violet-100 text-violet-800 border-violet-200";
+    case "expired": return "bg-zinc-100 text-zinc-500 border-zinc-200";
     case "confirmed": return "bg-emerald-100 text-emerald-800 border-emerald-200";
     case "pending": return "bg-amber-100 text-amber-800 border-amber-200";
     case "completed": return "bg-sky-100 text-sky-800 border-sky-200";

@@ -71,6 +71,7 @@ export default function AdminSettingsPage() {
       appointment_duration_minutes: Number(settings.appointment_duration_minutes),
       advance_booking_days: Number(settings.advance_booking_days),
       min_notice_hours: Number(settings.min_notice_hours),
+      hold_duration_minutes: Number(settings.hold_duration_minutes),
       currency: (settings.currency || "INR").toUpperCase(),
     }).eq("id", settings.id);
     setSavingInfo(false);
@@ -159,6 +160,7 @@ export default function AdminSettingsPage() {
             <div className="space-y-1.5"><Label htmlFor="bs-dur">Default duration (min)</Label><Input id="bs-dur" type="number" min="5" step="5" value={settings.appointment_duration_minutes} onChange={(e) => set({ appointment_duration_minutes: Number(e.target.value) })} /></div>
             <div className="space-y-1.5"><Label htmlFor="bs-adv">Advance booking (days)</Label><Input id="bs-adv" type="number" min="0" value={settings.advance_booking_days} onChange={(e) => set({ advance_booking_days: Number(e.target.value) })} /></div>
             <div className="space-y-1.5"><Label htmlFor="bs-notice">Min. notice (hours)</Label><Input id="bs-notice" type="number" min="0" step="0.5" value={settings.min_notice_hours} onChange={(e) => set({ min_notice_hours: Number(e.target.value) })} /></div>
+            <div className="space-y-1.5"><Label htmlFor="bs-hold">Hold duration (minutes)</Label><Input id="bs-hold" type="number" min="1" max="60" value={settings.hold_duration_minutes ?? 10} onChange={(e) => set({ hold_duration_minutes: Number(e.target.value) })} /></div>
             <div className="space-y-1.5"><Label htmlFor="bs-cur">Currency</Label><Input id="bs-cur" value={settings.currency} onChange={(e) => set({ currency: e.target.value })} /></div>
           </div>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">

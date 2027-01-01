@@ -31,6 +31,8 @@ export type Service = {
   price: number | null;
   currency: string;
   duration_minutes: number;
+  buffer_before_minutes: number;
+  buffer_after_minutes: number;
   image_url: string | null;
   is_active: boolean;
   sort_order: number;
@@ -74,7 +76,15 @@ export type Appointment = {
   appointment_date: string;
   start_time: string;
   end_time: string;
-  status: "pending" | "confirmed" | "rejected" | "cancelled" | "completed";
+  start_at?: string | null;
+  end_at?: string | null;
+  reserved_start_at?: string | null;
+  reserved_end_at?: string | null;
+  duration_minutes?: number | null;
+  buffer_before_minutes?: number | null;
+  buffer_after_minutes?: number | null;
+  expires_at?: string | null;
+  status: "held" | "pending" | "confirmed" | "rejected" | "cancelled" | "completed" | "expired";
   price_snapshot: number | null;
   currency: string;
   notes: string | null;
@@ -99,8 +109,21 @@ export type ClinicSettings = {
   appointment_duration_minutes: number;
   advance_booking_days: number;
   min_notice_hours: number;
+  hold_duration_minutes: number;
   currency: string;
 };
+
+export type AvailableSlotRow = {
+  provider_id: string;
+  provider_name: string;
+  start_time: string;
+  end_time: string;
+  start_at: string;
+  end_at: string;
+  duration_minutes: number;
+};
+
+export type ProviderService = { provider_id: string; service_id: string };
 
 export type Testimonial = {
   id: string;

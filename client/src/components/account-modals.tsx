@@ -3,8 +3,9 @@ import { Link, useLocation } from "wouter";
 import { toast } from "sonner";
 import { CalendarDays, Clock, IndianRupee, UserRound } from "lucide-react";
 import { supabase, type Appointment, type Service } from "@/lib/supabase";
+import { bookingErrorMessage, getAvailableSlots, normalizeSlotRows } from "@/lib/scheduling";
 import { useAuth } from "@/lib/auth";
-import { formatDateLong, formatDateShort, formatTime, todayISO, dayOfWeek, computeSlots, STATUS_LABEL } from "@/lib/utils";
+import { formatDateLong, formatDateShort, formatTime, todayISO, STATUS_LABEL } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -75,9 +76,7 @@ export function MyAccountModal({ open, onClose }: { open: boolean; onClose: () =
   const doCancel = async () => {
     if (!cancelTarget) return;
     setBusy(true);
-    const { error: err } = await supabase.from("appointments")
-      .update({ status: "cancelled", cancellation_reason: cancelReason.trim() || null })
-      .eq("id", cancelTarget.id).eq("patient_id", user!.id);
+    const { error: err } = await supabase.rpc("cancel_appointment", { p_appointment_id: cancelTarget.id, p_reason: cancelReason.trim() || null });
     setBusy(false);
     if (err) { toast.error(err.message); return; }
     toast.success("Appointment cancelled."); setCancelTarget(null); setCancelReason(""); setSelected(null); await reload();
@@ -240,18 +239,11 @@ export function RescheduleModal({ appt, open, onClose, onDone }: { appt: Appoint
     let cancelled = false;
     (async () => {
       setLoading(true); setSlot("");
-      const dow = dayOfWeek(date);
-      const [{ data: rules }, { data: settings }, { data: blocked }, { data: taken }] = await Promise.all([
-        supabase.from("availability_rules").select("*").eq("day_of_week", dow),
-        supabase.from("clinic_settings").select("*").eq("singleton_key", "main").maybeSingle(),
-        supabase.from("blocked_times").select("*").eq("blocked_date", date),
-        supabase.from("appointments").select("start_time,end_time").eq("appointment_date", date).in("status", ["pending", "confirmed"]).neq("id", appt.id),
-      ]);
-      if (cancelled) return;
-      const ruleList = (rules ?? []) as { provider_id: string | null; start_time: string | null; end_time: string | null; break_start: string | null; break_end: string | null; is_closed: boolean }[];
-      const rule = ruleList.find((r) => r.provider_id === appt.provider_id) ?? ruleList.find((r) => r.provider_id === null) ?? ruleList[0];
-      const blockedFor = ((blocked ?? []) as { provider_id: string | null; start_time: string | null; end_time: string | null }[]).filter((b) => b.provider_id === null || b.provider_id === appt.provider_id);
-      setSlots(computeSlots({ date, durationMinutes: duration, rule, blocked: blockedFor, taken: (taken ?? []) as { start_time: string; end_time: string }[], minNoticeHours: Number((settings as { min_notice_hours?: number } | null)?.min_notice_hours ?? 2) }));
+      try {
+        const rows = await getAvailableSlots(appt.service_id, date, appt.provider_id);
+        if (cancelled) return;
+        setSlots(normalizeSlotRows(rows).map((s) => ({start:s.start,end:s.end,label:s.label})));
+      } catch (e) { if (!cancelled) { setSlots([]); toast.error(bookingErrorMessage(e as {message?:string;code?:string})); } }
       setLoading(false);
     })();
     return () => { cancelled = true; };
@@ -261,11 +253,13 @@ export function RescheduleModal({ appt, open, onClose, onDone }: { appt: Appoint
     const chosen = slots.find((s) => s.start === slot);
     if (!chosen) { toast.error("Please choose a new time slot."); return; }
     setBusy(true);
+    const { data: fresh, error: availabilityError } = await getAvailableSlots(appt.service_id, date, appt.provider_id).then(data => ({data,error:null})).catch(error => ({data:[],error}));
+    if (availabilityError || !fresh.some((row) => row.start_time === chosen.start)) { setBusy(false); toast.error(bookingErrorMessage(availabilityError) || "That time is no longer available. Refresh and choose another slot."); return; }
     const { error } = await supabase.rpc("reschedule_appointment", {
       p_appointment_id: appt.id, p_new_date: date, p_new_start: chosen.start.slice(0, 5), p_new_end: chosen.end.slice(0, 5),
     });
     setBusy(false);
-    if (error) { toast.error(error.message); return; }
+    if (error) { toast.error(bookingErrorMessage(error)); return; }
     toast.success("Appointment rescheduled."); await onDone();
   };
 
@@ -349,8 +343,8 @@ export function LoginRequiredModal({ open, onClose }: { open: boolean; onClose: 
           <DialogDescription>Your booking selections are saved — sign in or create an account and you&apos;ll return right here to finish.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-2">
-          <Button onClick={() => { onClose(); navigate("/sign-in"); }}>Sign In</Button>
-          <Button variant="outline" onClick={() => { onClose(); navigate("/register"); }}>Create Account</Button>
+          <Button onClick={() => { onClose(); navigate("/sign-in?next=%2Fbooking"); }}>Sign In</Button>
+          <Button variant="outline" onClick={() => { onClose(); navigate("/register?next=%2Fbooking"); }}>Create Account</Button>
           <Button variant="ghost" onClick={onClose}>Return to Booking</Button>
         </div>
       </DialogContent>

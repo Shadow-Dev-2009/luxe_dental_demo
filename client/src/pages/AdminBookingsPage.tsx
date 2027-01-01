@@ -94,7 +94,7 @@ export default function AdminBookingsPage() {
     setBusy(true);
     const patch: Record<string, string | null> = { status: meta.to };
     if (action.kind === "cancel" || action.kind === "reject") patch.cancellation_reason = reason.trim() || null;
-    const { error: err } = await supabase.from("appointments").update(patch).eq("id", action.appt.id);
+    const { error: err } = await supabase.rpc("admin_transition_appointment", { p_appointment_id: action.appt.id, p_status: meta.to, p_reason: reason.trim() || null });
     setBusy(false);
     if (err) { toast.error(err.message); return; }
     toast.success(`Booking ${meta.to}.`);

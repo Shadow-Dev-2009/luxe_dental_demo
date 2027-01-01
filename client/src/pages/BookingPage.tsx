@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3 } from "lucide-react";
-import { supabase, type Appointment, type AvailabilityRule, type BlockedTime, type ClinicSettings, type Provider, type Service } from "@/lib/supabase";
+import { supabase, type Appointment, type ClinicSettings, type Provider, type Service } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
-import { formatDateLong, formatTime, todayISO, addDaysISO, dayOfWeek, computeSlots, newIdempotencyKey, type Slot } from "@/lib/utils";
+import { formatDateLong, formatTime, todayISO, addDaysISO, newIdempotencyKey, type Slot } from "@/lib/utils";
+import { bookingErrorMessage, getAvailableSlots, normalizeSlotRows, releaseHold } from "@/lib/scheduling";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,7 +33,7 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
   const [services, setServices] = useState<Service[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [settings, setSettings] = useState<ClinicSettings | null>(null);
-  const [rules, setRules] = useState<AvailabilityRule[]>([]);
+  const [holdId, setHoldId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>({
     serviceId: "", providerId: "any", date: todayISO(), slot: null,
     name: "", email: "", phone: "", notes: "",
@@ -49,16 +50,16 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
   // Load catalogue + settings once.
   useEffect(() => {
     (async () => {
-      const [s, p, st, r] = await Promise.all([
+      const [s, p, st] = await Promise.all([
         supabase.from("services").select("*").eq("is_active", true).order("sort_order"),
         supabase.from("providers").select("*").eq("is_active", true).order("sort_order"),
         supabase.from("clinic_settings").select("*").eq("singleton_key", "main").maybeSingle(),
-        supabase.from("availability_rules").select("*"),
       ]);
       setServices((s.data ?? []) as Service[]);
       setProviders((p.data ?? []) as Provider[]);
       setSettings((st.data as ClinicSettings) ?? null);
-      setRules((r.data ?? []) as AvailabilityRule[]);
+      const saved = sessionStorage.getItem("dentalcare.booking.selection");
+      if (saved) try { const v = JSON.parse(saved) as {serviceId?:string; providerId?:string; date?:string; start?:string}; setDraft(d => ({...d, serviceId:v.serviceId ?? d.serviceId, providerId:v.providerId ?? d.providerId, date:v.date ?? d.date})); if (v.serviceId) setStep(1); } catch { sessionStorage.removeItem("dentalcare.booking.selection"); }
     })();
   }, []);
 
@@ -99,30 +100,35 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
     let cancelled = false;
     (async () => {
       setSlotsLoading(true); setSlotsNote(null);
-      const dow = dayOfWeek(draft.date);
       const providerId = draft.providerId === "any" ? null : draft.providerId;
-      const [{ data: blocked }, { data: taken }] = await Promise.all([
-        supabase.from("blocked_times").select("*").eq("blocked_date", draft.date),
-        supabase.from("appointments").select("start_time,end_time,provider_id").eq("appointment_date", draft.date).in("status", ["pending", "confirmed"]),
-      ]);
+      let computed: Slot[] = [];
+      try { computed = normalizeSlotRows(await getAvailableSlots(service.id, draft.date, providerId), !providerId); }
+      catch (e) { setSlotsNote(bookingErrorMessage(e as {message?:string; code?:string})); }
       if (cancelled) return;
-      const rule = rules.find((r) => r.provider_id === providerId && r.day_of_week === dow)
-        ?? rules.find((r) => r.provider_id === null && r.day_of_week === dow);
-      const blockedFor = ((blocked ?? []) as BlockedTime[]).filter((b) => b.provider_id === null || (providerId && b.provider_id === providerId) || (!providerId && b.provider_id === null));
-      const takenFor = ((taken ?? []) as { start_time: string; end_time: string; provider_id: string | null }[])
-        .filter((t) => !providerId || t.provider_id === providerId || t.provider_id === null);
-      const computed = computeSlots({
-        date: draft.date, durationMinutes: duration, rule, blocked: blockedFor,
-        taken: takenFor, minNoticeHours: Number(settings?.min_notice_hours ?? 2),
-      });
       setSlots(computed);
-      if (!rule) setSlotsNote("No working hours are set for this day yet.");
-      else if (rule.is_closed) setSlotsNote("The clinic is closed on this day. Please pick another date.");
-      else if (computed.length === 0) setSlotsNote("No free slots on this date — try another day or provider.");
+      const saved = sessionStorage.getItem("dentalcare.booking.selection");
+      if (saved) try { const v=JSON.parse(saved) as {start?:string}; const chosen=computed.find(x=>x.start===v.start); if(chosen) setDraft(d=>({...d,slot:chosen})); sessionStorage.removeItem("dentalcare.booking.selection"); } catch { sessionStorage.removeItem("dentalcare.booking.selection"); }
+      if (computed.length === 0) setSlotsNote((n) => n ?? "No free slots on this date — try another day or provider.");
       setSlotsLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [step, draft.date, draft.serviceId, draft.providerId, rules, duration, settings?.min_notice_hours]);
+  }, [step, draft.date, draft.serviceId, draft.providerId, duration]);
+
+  const changeSelection = (patch: Partial<Draft>) => {
+    if (holdId) { void releaseHold(holdId); setHoldId(null); }
+    setDraft(d => ({...d, ...patch, slot: null}));
+  };
+  const proceedToDetails = async () => {
+    if (!draft.slot || !service) return;
+    if (user) {
+      setBusy(true);
+      const {data,error:err}=await supabase.rpc("create_appointment_hold", {p_service_id:service.id,p_provider_id:draft.slot.providerId,p_appointment_date:draft.date,p_start_time:draft.slot.start.slice(0,5),p_idempotency_key:idemKey});
+      setBusy(false);
+      if (err) { setError(bookingErrorMessage(err)); return; }
+      const row=Array.isArray(data)?data[0]:data; setHoldId((row as {id:string}).id);
+    }
+    setError(null); setStep(2);
+  };
 
   const validateDetails = (): boolean => {
     if (draft.name.trim().length < 2) { setError("Please enter your full name."); return false; }
@@ -134,13 +140,16 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
 
   const submit = async () => {
     setError(null);
-    if (!user) { setLoginOpen(true); return; }
+    if (!user) {
+      sessionStorage.setItem("dentalcare.booking.selection", JSON.stringify({serviceId:draft.serviceId,providerId:draft.slot?.providerId ?? draft.providerId,date:draft.date,start:draft.slot?.start ?? null}));
+      setLoginOpen(true); return;
+    }
     if (!service || !draft.slot) { setError("Please choose a service and time slot."); return; }
     if (!validateDetails()) { setStep(2); return; }
     setBusy(true);
     const { data, error: err } = await supabase.rpc("create_appointment", {
       p_service_id: service.id,
-      p_provider_id: draft.providerId === "any" ? null : draft.providerId,
+      p_provider_id: draft.slot.providerId,
       p_appointment_date: draft.date,
       p_start_time: draft.slot.start.slice(0, 5),
       p_end_time: draft.slot.end.slice(0, 5),
@@ -149,9 +158,7 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
     });
     setBusy(false);
     if (err) {
-      setError(err.message);
-      setIdemKey(newIdempotencyKey());
-      toast.error(err.message);
+      const message = bookingErrorMessage(err); setError(message); toast.error(message);
       return;
     }
     const appt = data as Appointment;
@@ -161,7 +168,7 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
   };
 
   const providerName = useMemo(() => {
-    if (draft.providerId === "any") return "First available";
+    if (draft.providerId === "any") return draft.slot?.providerName ?? "First available";
     return providers.find((p) => p.id === draft.providerId)?.full_name ?? "—";
   }, [draft.providerId, providers]);
 
@@ -196,7 +203,7 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
               <div className="space-y-2" role="radiogroup" aria-label="Services">
                 {services.map((s) => (
                   <button key={s.id} role="radio" aria-checked={draft.serviceId === s.id}
-                    onClick={() => setDraft((d) => ({ ...d, serviceId: s.id, slot: null }))}
+                    onClick={() => changeSelection({ serviceId: s.id })}
                     className={draft.serviceId === s.id ? "flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-teal-700 bg-teal-50 px-4 py-3.5 text-left" : "flex w-full items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white px-4 py-3.5 text-left hover:border-teal-400"}>
                     <span>
                       <span className="block font-semibold text-zinc-900">{s.name}</span>
@@ -220,11 +227,11 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="bk-date">Appointment date</Label>
-                <Input id="bk-date" type="date" value={draft.date} min={todayISO()} max={maxDate} onChange={(e) => { setDraft((d) => ({ ...d, date: e.target.value, slot: null })); }} />
+                <Input id="bk-date" type="date" value={draft.date} min={todayISO()} max={maxDate} onChange={(e) => changeSelection({ date: e.target.value })} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="bk-provider">Preferred provider</Label>
-                <Select value={draft.providerId} onValueChange={(v) => setDraft((d) => ({ ...d, providerId: v, slot: null }))}>
+                <Select value={draft.providerId} onValueChange={(v) => changeSelection({ providerId: v })}>
                   <SelectTrigger id="bk-provider"><SelectValue placeholder="First available" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="any">First available</SelectItem>
@@ -242,9 +249,9 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
               ) : (
                 <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Available times">
                   {slots.map((s) => (
-                    <button key={s.start} role="radio" aria-checked={draft.slot?.start === s.start} onClick={() => setDraft((d) => ({ ...d, slot: s }))}
+                    <button key={s.start} role="radio" aria-checked={draft.slot?.start === s.start} onClick={() => { if (holdId) { void releaseHold(holdId); setHoldId(null); } setDraft((d) => ({ ...d, slot: s })); }}
                       className={draft.slot?.start === s.start ? "rounded-full bg-teal-800 px-4 py-2 text-sm font-semibold text-white shadow-sm" : "rounded-full border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:border-teal-600"}>
-                      {s.label}
+                      {s.label}{draft.providerId === "any" ? ` · ${s.providerName}` : ""}
                     </button>
                   ))}
                 </div>
@@ -252,7 +259,7 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
             </div>
             <div className="flex items-center justify-between pt-2">
               <Button variant="outline" onClick={() => setStep(0)}><ArrowLeft className="mr-2 h-4 w-4" /> Back</Button>
-              <Button disabled={!draft.slot} onClick={() => { setError(null); setStep(2); }}>Continue <ArrowRight className="ml-2 h-4 w-4" /></Button>
+              <Button disabled={!draft.slot || busy} onClick={() => void proceedToDetails()}>{busy ? "Reserving…" : "Continue"} <ArrowRight className="ml-2 h-4 w-4" /></Button>
             </div>
           </div>
         )}
@@ -285,7 +292,7 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
               <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Price</dt><dd className="mt-1 font-semibold text-zinc-900"><DisplayPrice amount={service?.price} fromCurrency={service?.currency} /> <span className="font-normal text-zinc-400">· {duration} min</span></dd></div>
               <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Date</dt><dd className="mt-1 font-semibold text-zinc-900">{formatDateLong(draft.date)}</dd></div>
               <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Time</dt><dd className="mt-1 font-semibold text-zinc-900">{draft.slot ? `${formatTime(draft.slot.start)} – ${formatTime(draft.slot.end)}` : "—"}</dd></div>
-              <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Provider</dt><dd className="mt-1 font-semibold text-zinc-900">{providerName}</dd></div>
+              <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Provider</dt><dd className="mt-1 font-semibold text-zinc-900">{draft.slot?.providerName ?? providerName}</dd></div>
               <div className="rounded-2xl bg-zinc-50 p-4"><dt className="text-xs uppercase tracking-wide text-zinc-500">Patient</dt><dd className="mt-1 font-semibold text-zinc-900">{draft.name}<span className="block text-xs font-normal text-zinc-500">{draft.email}{draft.phone ? ` · ${formatPhoneDisplay(draft.phone)}` : ""}</span></dd></div>
             </dl>
             {draft.notes && <p className="text-sm text-zinc-600"><span className="font-medium text-zinc-900">Notes:</span> {draft.notes}</p>}
@@ -303,7 +310,7 @@ export default function BookingPage({ preselectServiceId, onPreselectUsed, openA
 
       <LoginRequiredModal open={loginOpen} onClose={() => setLoginOpen(false)} />
       <BookingConfirmationModal appt={confirmation} open={!!confirmation}
-        onClose={() => { setConfirmation(null); navigate("/"); }}
+        onClose={() => { setConfirmation(null); navigate("/"); if (holdId) void releaseHold(holdId); }}
         onViewBookings={() => { setConfirmation(null); openAccount(); }} />
     </main>
   );

@@ -35,7 +35,7 @@ export default function RegisterPage({ onSignedIn }: { onSignedIn: () => void })
       password,
       options: {
         data: { full_name: name.trim(), phone: phone.trim() || undefined },
-        emailRedirectTo: `${window.location.origin}/sign-in`,
+        emailRedirectTo: `${window.location.origin}/sign-in${new URLSearchParams(window.location.search).get("next") === "/booking" ? "?next=%2Fbooking" : ""}`,
       },
     });
     setBusy(false);
@@ -46,7 +46,8 @@ export default function RegisterPage({ onSignedIn }: { onSignedIn: () => void })
     if (data.session) {
       toast.success("Account created — welcome!");
       onSignedIn();
-      navigate("/");
+      const next = new URLSearchParams(window.location.search).get("next");
+      navigate(next && next.startsWith("/") && !next.startsWith("//") ? next : "/");
     } else {
       setCheckEmail(true);
     }
